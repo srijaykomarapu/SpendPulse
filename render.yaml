@@ -29,7 +29,6 @@ services:
     rootDir: ml-service
     region: singapore
     plan: 2c-8g
-    healthCheckPath: /health
     envVars:
       - key: PORT
         value: "10000"
