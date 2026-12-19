@@ -1,0 +1,13 @@
+backend/target/
+frontend/node_modules/
+frontend/dist/
+.env
+.env.*
+!.env.example
+*.log
+__pycache__/
+.venv/
+ml-service/runs/
+ml-service/data/raw/
+ml-service/data/prepared/
+ml-service/models/personal/

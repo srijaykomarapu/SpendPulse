@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+services:
+  - type: web
+    name: spendpulse-web
+    runtime: docker
+    region: singapore
+    plan: 1c-2g
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USER
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AUTH_SECURE_COOKIE
+        value: "true"
+      - key: ML_SERVICE_HOSTPORT
+        fromService:
+          name: spendpulse-ml
+          type: pserv
+          property: hostport
+
+  - type: pserv
+    name: spendpulse-ml
+    runtime: docker
+    rootDir: ml-service
+    region: singapore
+    plan: 2c-8g
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: CATEGORY_PERSONAL_DIR
+        value: /var/data/category-personal
+      - key: PADDLE_PDX_CACHE_HOME
+        value: /var/data/paddlex
+      - key: YOLO_CONFIG_DIR
+        value: /var/data/ultralytics
+    disk:
+      name: model-data
+      mountPath: /var/data
+      sizeGB: 5

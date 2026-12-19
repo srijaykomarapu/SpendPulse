@@ -1,0 +1,27 @@
+{
+  "dataset": "SROIE v2 (urbikn/sroie-datasetv2)",
+  "split": "test",
+  "sample_size": 12,
+  "maximum_image_side": 1600,
+  "seed": 42,
+  "engines": {
+    "Tesseract": 12
+  },
+  "normalized_exact_match": {
+    "merchant": {
+      "correct": 7,
+      "labeled": 12,
+      "accuracy": 0.5833
+    },
+    "date": {
+      "correct": 10,
+      "labeled": 12,
+      "accuracy": 0.8333
+    },
+    "amount": {
+      "correct": 6,
+      "labeled": 12,
+      "accuracy": 0.5
+    }
+  }
+}

@@ -1,0 +1,306 @@
+{
+  "version": 1,
+  "dataset": "Kaggle prasad22/daily-transactions-dataset",
+  "seed": 42,
+  "macro_f1": 0.566780355927329,
+  "weighted_f1": 0.5818701128958175,
+  "training_rows": 1842,
+  "holdout_rows": 459,
+  "categories": [
+    "Apparel",
+    "Beauty",
+    "Culture",
+    "Dividend Earned On Shares",
+    "Education",
+    "Family",
+    "Festivals",
+    "Food",
+    "Gift",
+    "Health",
+    "Household",
+    "Investment",
+    "Maturity Amount",
+    "Other",
+    "Subscription",
+    "Transportation"
+  ],
+  "holdout_categories": [
+    "Apparel",
+    "Beauty",
+    "Culture",
+    "Dividend Earned On Shares",
+    "Education",
+    "Family",
+    "Festivals",
+    "Food",
+    "Gift",
+    "Health",
+    "Household",
+    "Investment",
+    "Maturity Amount",
+    "Other",
+    "Subscription",
+    "Transportation"
+  ],
+  "per_class_f1": {
+    "Apparel": 0.75,
+    "Beauty": 0.5714285714285714,
+    "Culture": 0.6666666666666666,
+    "Dividend Earned On Shares": 1.0,
+    "Education": 0.6666666666666666,
+    "Family": 0.0,
+    "Festivals": 0.0,
+    "Food": 0.6807017543859649,
+    "Gift": 0.5333333333333333,
+    "Health": 0.7619047619047619,
+    "Household": 0.4444444444444444,
+    "Investment": 0.8695652173913043,
+    "Maturity Amount": 0.3333333333333333,
+    "Other": 0.24413145539906103,
+    "Subscription": 0.6206896551724138,
+    "Transportation": 0.9256198347107438
+  },
+  "per_class": {
+    "Apparel": {
+      "precision": 0.8571428571428571,
+      "recall": 0.6666666666666666,
+      "f1-score": 0.75,
+      "support": 9.0
+    },
+    "Beauty": {
+      "precision": 0.5,
+      "recall": 0.6666666666666666,
+      "f1-score": 0.5714285714285714,
+      "support": 3.0
+    },
+    "Culture": {
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1-score": 0.6666666666666666,
+      "support": 2.0
+    },
+    "Dividend Earned On Shares": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 2.0
+    },
+    "Education": {
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1-score": 0.6666666666666666,
+      "support": 3.0
+    },
+    "Family": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 35.0
+    },
+    "Festivals": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 3.0
+    },
+    "Food": {
+      "precision": 0.9326923076923077,
+      "recall": 0.5359116022099447,
+      "f1-score": 0.6807017543859649,
+      "support": 181.0
+    },
+    "Gift": {
+      "precision": 0.4,
+      "recall": 0.8,
+      "f1-score": 0.5333333333333333,
+      "support": 5.0
+    },
+    "Health": {
+      "precision": 0.6956521739130435,
+      "recall": 0.8421052631578947,
+      "f1-score": 0.7619047619047619,
+      "support": 19.0
+    },
+    "Household": {
+      "precision": 0.5,
+      "recall": 0.4,
+      "f1-score": 0.4444444444444444,
+      "support": 35.0
+    },
+    "Investment": {
+      "precision": 0.9090909090909091,
+      "recall": 0.8333333333333334,
+      "f1-score": 0.8695652173913043,
+      "support": 12.0
+    },
+    "Maturity Amount": {
+      "precision": 0.2,
+      "recall": 1.0,
+      "f1-score": 0.3333333333333333,
+      "support": 1.0
+    },
+    "Other": {
+      "precision": 0.17567567567567569,
+      "recall": 0.4,
+      "f1-score": 0.24413145539906103,
+      "support": 65.0
+    },
+    "Subscription": {
+      "precision": 0.5142857142857142,
+      "recall": 0.782608695652174,
+      "f1-score": 0.6206896551724138,
+      "support": 23.0
+    },
+    "Transportation": {
+      "precision": 0.9333333333333333,
+      "recall": 0.9180327868852459,
+      "f1-score": 0.9256198347107438,
+      "support": 61.0
+    }
+  },
+  "train_counts": {
+    "Apparel": 38,
+    "Beauty": 19,
+    "Culture": 9,
+    "Dividend Earned On Shares": 10,
+    "Education": 15,
+    "Family": 36,
+    "Festivals": 13,
+    "Food": 726,
+    "Gift": 25,
+    "Health": 75,
+    "Household": 141,
+    "Investment": 91,
+    "Maturity Amount": 6,
+    "Other": 272,
+    "Subscription": 120,
+    "Transportation": 246
+  },
+  "holdout_counts": {
+    "Apparel": 9,
+    "Beauty": 3,
+    "Culture": 2,
+    "Dividend Earned On Shares": 2,
+    "Education": 3,
+    "Family": 35,
+    "Festivals": 3,
+    "Food": 181,
+    "Gift": 5,
+    "Health": 19,
+    "Household": 35,
+    "Investment": 12,
+    "Maturity Amount": 1,
+    "Other": 65,
+    "Subscription": 23,
+    "Transportation": 61
+  },
+  "hyperparameters": {
+    "strip_context_tokens": true,
+    "eta0": 0.05,
+    "weight_scheme": "balanced",
+    "alpha": 0.0003,
+    "cv_macro_f1": 0.4845323453212387,
+    "cv_std": 0.042544767001733236
+  },
+  "hyperparameter_search": {
+    "method": "3-fold StratifiedGroupKFold on the training split only",
+    "results": [
+      {
+        "strip_context_tokens": false,
+        "eta0": 0.02,
+        "weight_scheme": "balanced",
+        "alpha": 3e-05,
+        "cv_macro_f1": 0.44588563226043076,
+        "cv_std": 0.05962318673265125
+      },
+      {
+        "strip_context_tokens": false,
+        "eta0": 0.02,
+        "weight_scheme": "balanced",
+        "alpha": 0.0001,
+        "cv_macro_f1": 0.4453970534934837,
+        "cv_std": 0.06054763844848057
+      },
+      {
+        "strip_context_tokens": false,
+        "eta0": 0.02,
+        "weight_scheme": "balanced",
+        "alpha": 0.0003,
+        "cv_macro_f1": 0.44355426168368983,
+        "cv_std": 0.05818837455314562
+      },
+      {
+        "strip_context_tokens": false,
+        "eta0": 0.05,
+        "weight_scheme": "balanced",
+        "alpha": 3e-05,
+        "cv_macro_f1": 0.47573963935397384,
+        "cv_std": 0.07715154490395022
+      },
+      {
+        "strip_context_tokens": false,
+        "eta0": 0.05,
+        "weight_scheme": "balanced",
+        "alpha": 0.0001,
+        "cv_macro_f1": 0.4777365497019137,
+        "cv_std": 0.07678492443588003
+      },
+      {
+        "strip_context_tokens": false,
+        "eta0": 0.05,
+        "weight_scheme": "balanced",
+        "alpha": 0.0003,
+        "cv_macro_f1": 0.47729099038518613,
+        "cv_std": 0.0639037421332475
+      },
+      {
+        "strip_context_tokens": true,
+        "eta0": 0.02,
+        "weight_scheme": "balanced",
+        "alpha": 3e-05,
+        "cv_macro_f1": 0.4607056545892568,
+        "cv_std": 0.037134114233991586
+      },
+      {
+        "strip_context_tokens": true,
+        "eta0": 0.02,
+        "weight_scheme": "balanced",
+        "alpha": 0.0001,
+        "cv_macro_f1": 0.46196925046346443,
+        "cv_std": 0.036110393123123564
+      },
+      {
+        "strip_context_tokens": true,
+        "eta0": 0.02,
+        "weight_scheme": "balanced",
+        "alpha": 0.0003,
+        "cv_macro_f1": 0.46644511155077556,
+        "cv_std": 0.03810926106432392
+      },
+      {
+        "strip_context_tokens": true,
+        "eta0": 0.05,
+        "weight_scheme": "balanced",
+        "alpha": 3e-05,
+        "cv_macro_f1": 0.4717073198774737,
+        "cv_std": 0.04157072806554568
+      },
+      {
+        "strip_context_tokens": true,
+        "eta0": 0.05,
+        "weight_scheme": "balanced",
+        "alpha": 0.0001,
+        "cv_macro_f1": 0.477929434995485,
+        "cv_std": 0.04178225372630443
+      },
+      {
+        "strip_context_tokens": true,
+        "eta0": 0.05,
+        "weight_scheme": "balanced",
+        "alpha": 0.0003,
+        "cv_macro_f1": 0.4845323453212387,
+        "cv_std": 0.042544767001733236
+      }
+    ]
+  }
+}

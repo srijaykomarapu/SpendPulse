@@ -1,0 +1,29 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  mvc:
+    problemdetails:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 9MB
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/spendpulse}
+    username: ${DATABASE_USER:spendpulse}
+    password: ${DATABASE_PASSWORD}
+  sql:
+    init:
+      mode: always
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+spendpulse:
+  auth:
+    jwt-secret: ${JWT_SECRET}
+    secure-cookie: ${AUTH_SECURE_COOKIE:true}
+  capture:
+    service-url: ${ML_SERVICE_URL:http://${ML_SERVICE_HOSTPORT:127.0.0.1:8000}}

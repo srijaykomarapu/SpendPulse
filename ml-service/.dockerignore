@@ -1,0 +1,9 @@
+**
+!requirements.txt
+!spendpulse_ml/
+!spendpulse_ml/**
+!models/
+!models/*.joblib
+!models/*.pt
+!models/*.json
+**/__pycache__/
