@@ -73,7 +73,7 @@ class CaptureController {
     }
 
     private static String text(JsonNode node) {
-        return node != null && node.isTextual() && !node.asText().isBlank() ? node.asText() : null;
+        return node.isTextual() ? node.textValue() : "";
     }
 
     @PostMapping(value = "/parse-statement", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
