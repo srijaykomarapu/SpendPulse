@@ -151,9 +151,9 @@ def _deskew(gray: np.ndarray) -> np.ndarray:
                           flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=255)
 
 
-def enhance_receipt(image: np.ndarray, box: Box | None) -> np.ndarray:
+def enhance_receipt(image: np.ndarray, box: Box | None, *, rectify: bool = True) -> np.ndarray:
     region = crop_box(image, box) if box else image
-    rectified = _rectify(region)
+    rectified = _rectify(region) if rectify else region
     gray = cv2.cvtColor(rectified, cv2.COLOR_BGR2GRAY)
     straight = _deskew(gray)
     enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(straight)

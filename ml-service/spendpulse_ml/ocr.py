@@ -7,6 +7,8 @@ from time import monotonic
 import cv2
 import numpy as np
 
+from .settings import LITE_MODE
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,7 +61,7 @@ class ReceiptOcr:
         self._paddle = None
         self._lock = Lock()
         self._paddle_retry_at = 0.0
-        self._use_paddle = os.getenv("OCR_ENGINE", "paddle").lower() != "tesseract"
+        self._use_paddle = not LITE_MODE and os.getenv("OCR_ENGINE", "paddle").lower() != "tesseract"
 
     def recognize(self, image: np.ndarray) -> tuple[list[TextSpan], str]:
         with self._lock:

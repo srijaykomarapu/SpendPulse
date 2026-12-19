@@ -1,6 +1,7 @@
 package com.spendpulse.category;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.spendpulse.capture.MlService;
 import com.spendpulse.transaction.TransactionDeduplication;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -22,11 +23,13 @@ public class CategoryService {
     private final CategoryRepository repository;
     private final CategoryClient model;
     private final ApplicationEventPublisher events;
+    private final boolean retrainingEnabled;
 
-    CategoryService(CategoryRepository repository, CategoryClient model, ApplicationEventPublisher events) {
+    CategoryService(CategoryRepository repository, CategoryClient model, ApplicationEventPublisher events, MlService ml) {
         this.repository = repository;
         this.model = model;
         this.events = events;
+        this.retrainingEnabled = !ml.liteMode();
     }
 
     public Suggestion suggest(UUID owner, Signal signal) {
@@ -53,7 +56,8 @@ public class CategoryService {
         }
         if (!missing.isEmpty()) {
             try {
-                var guesses = model.predict(owner, repository.activeArtifact(owner), texts);
+                UUID artifact = retrainingEnabled ? repository.activeArtifact(owner) : null;
+                var guesses = model.predict(owner, artifact, texts);
                 if (guesses.size() == missing.size()) {
                     for (int i = 0; i < missing.size(); i++) {
                         var guess = guesses.get(i);
@@ -103,7 +107,9 @@ public class CategoryService {
             repository.removeMatchingRule(owner, signal.merchantKey(), before);
         } else if (!after.equalsIgnoreCase(before)) {
             repository.saveCorrection(owner, transactionId, signal.merchantKey(), signal.text(), predicted, after);
-            events.publishEvent(new CorrectionSaved(owner));
+            if (retrainingEnabled) {
+                events.publishEvent(new CorrectionSaved(owner));
+            }
         }
     }
 
@@ -118,6 +124,9 @@ public class CategoryService {
 
     @Transactional
     public RetrainResult retrain(UUID owner) {
+        if (!retrainingEnabled) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Personal model training is disabled.");
+        }
         repository.lockOwner(owner);
         var history = repository.versions(owner);
         var snapshot = repository.feedback(owner);
@@ -148,20 +157,23 @@ public class CategoryService {
     }
 
     public Health health(UUID owner) {
-        var versions = repository.versions(owner).stream()
-                .map(version -> new Version(version.version(), version.macroF1(), version.correctionCount(), version.promoted()))
-                .collect(Collectors.toCollection(ArrayList::new));
+        var versions = new ArrayList<Version>();
+        if (retrainingEnabled) {
+            repository.versions(owner).forEach(version -> versions.add(
+                    new Version(version.version(), version.macroF1(), version.correctionCount(), version.promoted())));
+        }
         int activeVersion = versions.stream().filter(Version::promoted).mapToInt(Version::version).max().orElse(1);
         long corrections = repository.correctionCount(owner);
-        DetectorMetrics detector = detectorMetrics();
+        DetectorMetrics detector = retrainingEnabled ? detectorMetrics() : null;
         try {
             var baseline = model.baseline();
             if (versions.isEmpty()) {
                 versions.add(new Version(1, baseline.macroF1(), 0, true));
             }
-            return new Health(activeVersion, corrections, baseline.holdoutRows(), baseline.categories(), versions, true, detector);
+            return new Health(activeVersion, corrections, baseline.holdoutRows(), baseline.categories(), versions,
+                    true, detector, retrainingEnabled);
         } catch (RestClientException exception) {
-            return new Health(activeVersion, corrections, null, List.of(), versions, false, detector);
+            return new Health(activeVersion, corrections, null, List.of(), versions, false, detector, retrainingEnabled);
         }
     }
 
@@ -202,7 +214,7 @@ public class CategoryService {
     private record CorrectionSaved(UUID owner) {}
     public record Version(int version, double macroF1, int correctionCount, boolean promoted) {}
     public record Health(int activeVersion, long correctionCount, Integer holdoutRows, List<String> categories,
-                         List<Version> versions, boolean available, DetectorMetrics detector) {}
+                          List<Version> versions, boolean available, DetectorMetrics detector, boolean retrainingEnabled) {}
     public record DetectorMetrics(String dataset, String base, String split, Integer images,
                                   double map50, @JsonProperty("map50_95") double map50To95, double precision, double recall) {}
     public record RetrainResult(int candidateVersion, double previousMacroF1, double macroF1, int trainedCount,

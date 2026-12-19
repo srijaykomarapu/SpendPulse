@@ -2,7 +2,7 @@ import { Camera, ImagePlus, ScanLine, VideoOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useSession } from '../auth/session'
-import { readJson } from '../data/api'
+import { readJson, useResource } from '../data/api'
 import { framePhoto, previewFrame, useCamera, useDetectionGuide } from './camera'
 import { ReviewCard } from './ReviewCard'
 import { uploadOptions, type BillScan } from './types'
@@ -12,6 +12,8 @@ const photoLimit = 8 * 1024 * 1024
 export function ScanPage() {
   const { apiFetch } = useSession()
   const camera = useCamera()
+  const capabilities = useResource<{ liveDetection: boolean }>('/api/capture/capabilities')
+  const liveDetection = capabilities.status === 'ready' && capabilities.data.liveDetection
   const [guideOn, setGuideOn] = useState(true)
   const [file, setFile] = useState<File | null>(null)
   const [original, setOriginal] = useState('')
@@ -22,7 +24,7 @@ export function ScanPage() {
   const [error, setError] = useState('')
   const mounted = useRef(false)
   const analysis = useRef<AbortController | null>(null)
-  const guide = useDetectionGuide(camera.video, guideOn && camera.ready && !working)
+  const guide = useDetectionGuide(camera.video, liveDetection && guideOn && camera.ready && !working)
 
   useEffect(() => {
     mounted.current = true
@@ -66,15 +68,17 @@ export function ScanPage() {
     setWorking(true)
     setFile(photo)
     try {
-      try {
-        const thumbnail = await previewFrame(photo)
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
-        const result = await readJson<{ preview: string | null }>(await apiFetch(
-          '/api/capture/detect-bill', uploadOptions(thumbnail, true, signal),
-        ))
-        if (!controller.signal.aborted && result.preview) setCropPreview(result.preview)
-      } catch {
-        // The full scan can still return a preview and OCR if the live detector is unavailable.
+      if (liveDetection) {
+        try {
+          const thumbnail = await previewFrame(photo)
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+          const result = await readJson<{ preview: string | null }>(await apiFetch(
+            '/api/capture/detect-bill', uploadOptions(thumbnail, true, signal),
+          ))
+          if (!controller.signal.aborted && result.preview) setCropPreview(result.preview)
+        } catch {
+          // The full scan can still return a preview and OCR if the live detector is unavailable.
+        }
       }
       if (controller.signal.aborted) return
       const result = await readJson<BillScan>(await apiFetch('/api/capture/scan-bill',
@@ -123,14 +127,14 @@ export function ScanPage() {
       {notice && <p className="panel section-panel" role="status">{notice}</p>}
       <section className="panel section-panel">
         <div className="section-heading">
-          <h2 className="capture-title"><ScanLine size={20} /> Bill detector</h2>
-          <label className="guide-toggle"><input type="checkbox" checked={guideOn}
-            onChange={(event) => setGuideOn(event.target.checked)} /> Live detection guide</label>
+          <h2 className="capture-title"><ScanLine size={20} /> Receipt capture</h2>
+          {liveDetection && <label className="guide-toggle"><input type="checkbox" checked={guideOn}
+            onChange={(event) => setGuideOn(event.target.checked)} /> Live detection guide</label>}
         </div>
         {camera.stream ? (
           <div className="camera-stage" style={{ aspectRatio: camera.ratio, width: `min(100%, ${62 * camera.ratio}vh)` }}>
             <video ref={camera.video} autoPlay muted playsInline aria-label="Live camera preview" />
-            {guideOn && (
+            {liveDetection && guideOn && (
               <svg className="guide-overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
                 {box ? <rect className="guide-box found" x={box.x1} y={box.y1}
                   width={box.x2 - box.x1} height={box.y2 - box.y1} vectorEffect="non-scaling-stroke" />
@@ -161,8 +165,10 @@ export function ScanPage() {
           </label>
         </div>
         <p className="small muted capture-tip" role="status">
-          {guide ? `${guide.message}${box ? ` · ${Math.round(box.confidence * 100)}%` : ''}` :
-            'With the live guide on, periodic frames are sent to the receipt detector while the camera is running.'}
+          {liveDetection
+            ? (guide ? `${guide.message}${box ? ` · ${Math.round(box.confidence * 100)}%` : ''}`
+              : 'With the live guide on, periodic frames are sent to the receipt detector while the camera is running.')
+            : 'Center the entire receipt in the photo so OCR can read the full image.'}
         </p>
         {!file && camera.error && <p className="form-error" role="alert">{camera.error}</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
@@ -175,9 +181,11 @@ export function ScanPage() {
           </div>
           <div className="receipt-previews">
             <figure><figcaption>Original</figcaption>{original && <img src={original} alt="Original receipt" />}</figure>
-            <figure><figcaption>Auto-cropped / Enhanced</figcaption>
+            <figure><figcaption>{liveDetection ? 'Auto-cropped / Enhanced' : 'Enhanced full image'}</figcaption>
               {(scan?.preview || cropPreview) && <img src={scan?.preview || cropPreview} alt="Enhanced receipt" />}
-              {working && <p className="small muted" role="status">{cropPreview ? 'Reading text…' : 'Preparing receipt crop…'}</p>}
+              {working && <p className="small muted" role="status">
+                {liveDetection && !cropPreview ? 'Preparing receipt crop…' : 'Reading text…'}
+              </p>}
               {!working && !scan && !cropPreview && <p className="small muted">Preview unavailable.</p>}
             </figure>
           </div>

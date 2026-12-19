@@ -54,7 +54,7 @@ kept in the browser until saved.
 | `ml-service/` | FastAPI vision/OCR service, training scripts, dataset helpers, unit tests |
 | `frontend/` | React SPA: auth, overview, camera scan, capture inbox, transactions, subscriptions, insights |
 | `docker-compose.yml` | PostgreSQL 17 only (the other services run on the host) |
-| `render.yaml` | Render Blueprint for the public web app and private ML service |
+| `render.yaml` | Render Blueprint for the public web app and lightweight ML service |
 
 ## Quick start
 
@@ -220,18 +220,40 @@ git push -u origin main
 
    Render generates `JWT_SECRET`. Leave `AUTH_SECURE_COOKIE` enabled for HTTPS.
    Spring Boot creates its schema on startup.
-3. Review the paid compute and disk costs, then deploy the Blueprint. It starts
-   `spendpulse-web` (Spring Boot serving both the frontend and `/api`) and
-   `spendpulse-ml` (private FastAPI with a disk for personal models and OCR caches)
-   in Singapore. Use the same region for both services if you change it.
+3. Deploy the Blueprint. It configures two free web services in Ohio:
+   `spendpulse-web` (frontend and API) and `spendpulse-ml-lite` (FastAPI).
+   Render generates a shared ML token and passes it and the ML URL to the
+   web service. Only the ML `/health` endpoint is available without the token.
 4. Open the HTTPS URL for `spendpulse-web`. Sign up, add a test expense, and
    open **Analysis Wing → Wagon Wheel**. Refresh `/wheel` directly to check
    routing and session persistence. Try a sample receipt upload and confirm
-   the review draft appears. PaddleOCR may download its models on first use;
-   check the ML service logs if the first scan times out.
+   the review draft appears. The first ML request after inactivity may need
+   a retry while the free service wakes.
 
-For subsequent releases, commit changes and push to `main`. Check the Render
-deploy logs for both services and repeat the smoke checks.
+#### Add lightweight ML to an existing Render web service
+
+If your existing app is already managed by this Blueprint, sync it in Render to
+add the ML service. If you created the app manually, keep that service and add
+only the ML service:
+
+1. Create a Render **Web Service** on **Free**, using the SpendPulse repository,
+   `main`, Docker, root directory `ml-service`, Dockerfile path `./Dockerfile.lite`,
+   and health check path `/health`.
+2. Generate a random secret using the Node command in [`.env.example`](.env.example).
+   Set it as `ML_SERVICE_TOKEN` on the ML service and deploy it.
+3. On your existing Spring Boot service, set `ML_SERVICE_TOKEN` to the same
+   secret, `ML_SERVICE_URL` to the ML service's HTTPS base URL (without `/health`),
+   and `ML_LITE_MODE=true`. Redeploy from the updated branch.
+4. Check that the ML service's `/health` returns `{"status":"ok"}` and that
+   `/category-baseline` returns `401` without the token. Test a sample receipt
+   from the SpendPulse app to verify the end-to-end connection.
+
+The lightweight image uses Tesseract for full-image receipt OCR and scanned
+PDFs. It keeps baseline category suggestions, saved merchant rules, UPI imports,
+and subscription detection. The live detection guide and personal model
+retraining are disabled. The full ML stack remains available locally. The two
+Render services share a workspace's 750 free instance hours per month and may
+sleep when idle.
 
 ## API summary
 

@@ -1,0 +1,18 @@
+FROM python:3.11-slim-bookworm
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 \
+    ML_LITE_MODE=true \
+    OCR_ENGINE=tesseract \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    OPENCV_FOR_THREADS_NUM=1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements-base.txt ./
+RUN pip install --no-cache-dir -r requirements-base.txt 'opencv-python-headless>=4.10,<5'
+COPY spendpulse_ml/ ./spendpulse_ml/
+COPY models/category_baseline.joblib ./models/category_baseline.joblib
+USER 10001
+EXPOSE 10000
+CMD ["sh", "-c", "exec python -m uvicorn spendpulse_ml.app:app --host 0.0.0.0 --port \"${PORT:-10000}\" --limit-concurrency 4"]

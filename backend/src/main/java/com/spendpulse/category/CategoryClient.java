@@ -1,8 +1,7 @@
 package com.spendpulse.category;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import com.spendpulse.capture.MlService;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -14,11 +13,8 @@ import java.util.UUID;
 class CategoryClient {
     private final RestClient client;
 
-    CategoryClient(RestClient.Builder builder, @Value("${spendpulse.capture.service-url}") String serviceUrl) {
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(2));
-        factory.setReadTimeout(Duration.ofSeconds(12));
-        client = builder.baseUrl(serviceUrl).requestFactory(factory).build();
+    CategoryClient(RestClient.Builder builder, MlService ml) {
+        client = ml.client(builder, Duration.ofSeconds(2), Duration.ofSeconds(12));
     }
 
     List<ModelPrediction> predict(UUID userId, UUID artifact, List<String> texts) {

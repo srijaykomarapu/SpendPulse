@@ -1,7 +1,12 @@
+from contextlib import asynccontextmanager
+from hmac import compare_digest
 import logging
+import os
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from anyio.to_thread import current_default_thread_limiter
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 import numpy as np
 from pydantic import BaseModel, Field
 
@@ -12,15 +17,45 @@ from .documents import open_pdf, render_page
 from .line_items import extract_line_items
 from .ocr import OcrUnavailable, ReceiptOcr, rows_from_spans
 from .receipt import parse_bill
+from .settings import LITE_MODE
 from .statements import parse_statement
 from .subscriptions import DetectionRequest, Recurrence, detect
 from .upi import parse_upi
 from .vision import DetectorUnavailable, ReceiptDetector, decode_photo, enhance_receipt, preview_url
 
 logger = logging.getLogger(__name__)
-app = FastAPI(title="SpendPulse Capture", version="0.3.0")
+service_token = os.getenv("ML_SERVICE_TOKEN", "").strip().encode()
+if LITE_MODE and not service_token:
+    raise RuntimeError("ML_SERVICE_TOKEN is required in lightweight mode.")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Keep concurrent document processing within the lightweight container's memory budget.
+    limiter = current_default_thread_limiter()
+    previous = limiter.total_tokens
+    if LITE_MODE:
+        limiter.total_tokens = 1
+    try:
+        yield
+    finally:
+        limiter.total_tokens = previous
+
+
+app = FastAPI(title="SpendPulse Capture", version="0.3.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def authenticate_service(request: Request, call_next):
+    if service_token and not (request.method == "GET" and request.url.path == "/health"):
+        supplied = request.headers.get("X-SpendPulse-ML-Token", "").encode()
+        if not compare_digest(supplied, service_token):
+            return JSONResponse({"detail": "ML service authentication required."}, status_code=401)
+    return await call_next(request)
+
+
 app.include_router(category_router)
-detector = ReceiptDetector()
+detector = None if LITE_MODE else ReceiptDetector()
 ocr = ReceiptOcr()
 FRAME_LIMIT = 1024 * 1024
 DOCUMENT_LIMIT = 8 * 1024 * 1024
@@ -43,6 +78,8 @@ def content_of(file: UploadFile, limit: int) -> bytes:
 
 
 def locate_receipt(image: np.ndarray) -> Box | None:
+    if detector is None:
+        return None
     try:
         return detector.detect(image)
     except DetectorUnavailable:
@@ -53,7 +90,7 @@ def locate_receipt(image: np.ndarray) -> Box | None:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
@@ -64,6 +101,8 @@ def detect_subscriptions(request: DetectionRequest) -> list[Recurrence]:
 
 @app.get("/detector-metrics")
 def detector_metrics() -> dict:
+    if detector is None:
+        raise HTTPException(404, "Live receipt detection is disabled.")
     try:
         return detector.metrics()
     except DetectorUnavailable as error:
@@ -72,6 +111,8 @@ def detector_metrics() -> dict:
 
 @app.post("/detect-bill", response_model=Detection)
 def detect_bill(file: Annotated[UploadFile, File()], preview: Annotated[bool, Form()] = True) -> Detection:
+    if detector is None:
+        raise HTTPException(404, "Live receipt detection is disabled.")
     try:
         image = decode_photo(content_of(file, FRAME_LIMIT))
         box = locate_receipt(image)
@@ -103,9 +144,9 @@ def scan_bill(file: Annotated[UploadFile, File()]) -> BillScan:
         except DetectorUnavailable:
             box = None
             warnings.append("The detector was unavailable. OCR used the full image.")
-        if not box and not warnings:
+        if detector is not None and not box and not warnings:
             warnings.append("No receipt box was found. OCR used the full image.")
-        enhanced = enhance_receipt(image, box)
+        enhanced = enhance_receipt(image, box, rectify=not LITE_MODE)
         items = []
         normalized_merchant = None
         try:

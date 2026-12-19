@@ -27,3 +27,5 @@ spendpulse:
     secure-cookie: ${AUTH_SECURE_COOKIE:true}
   capture:
     service-url: ${ML_SERVICE_URL:http://${ML_SERVICE_HOSTPORT:127.0.0.1:8000}}
+    service-token: ${ML_SERVICE_TOKEN:}
+    lite-mode: ${ML_LITE_MODE:false}

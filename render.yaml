@@ -17,7 +17,29 @@ services:
         generateValue: true
       - key: AUTH_SECURE_COOKIE
         value: "true"
+      - key: ML_LITE_MODE
+        value: "true"
       - key: ML_SERVICE_URL
-        sync: false
+        fromService:
+          name: spendpulse-ml-lite
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: ML_SERVICE_TOKEN
+        fromService:
+          name: spendpulse-ml-lite
+          type: web
+          envVarKey: ML_SERVICE_TOKEN
       - key: JAVA_TOOL_OPTIONS
         value: "-Xmx300m -Xss512k"
+
+  - type: web
+    name: spendpulse-ml-lite
+    runtime: docker
+    rootDir: ml-service
+    dockerfilePath: ./Dockerfile.lite
+    region: ohio
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ML_SERVICE_TOKEN
+        generateValue: true

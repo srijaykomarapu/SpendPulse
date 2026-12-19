@@ -1,13 +1,11 @@
 package com.spendpulse.capture;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.ResourceAccessException;
@@ -26,11 +24,8 @@ class CaptureClient {
     private static final int DOCUMENT_LIMIT = 8 * 1024 * 1024;
     private final RestClient client;
 
-    CaptureClient(RestClient.Builder builder, @Value("${spendpulse.capture.service-url}") String serviceUrl) {
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(120));
-        client = builder.baseUrl(serviceUrl).requestFactory(factory).build();
+    CaptureClient(RestClient.Builder builder, MlService ml) {
+        client = ml.client(builder, Duration.ofSeconds(3), Duration.ofSeconds(120));
     }
 
     JsonNode detect(MultipartFile file, boolean preview) {
@@ -80,14 +75,25 @@ class CaptureClient {
         } catch (RestClientResponseException exception) {
             int code = exception.getStatusCode().value();
             if (code == 413 || code == 422 || code == 503) {
-                JsonNode response = exception.getResponseBodyAs(JsonNode.class);
-                JsonNode detail = response == null ? null : response.get("detail");
-                String message = detail != null && detail.isTextual() ? detail.asText() : "Unable to process this capture";
-                throw new ResponseStatusException(exception.getStatusCode(), message);
+                throw new ResponseStatusException(exception.getStatusCode(), captureError(exception));
             }
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The capture service could not process the request");
         } catch (RestClientException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The capture service returned an invalid response");
         }
+    }
+
+    private static String captureError(RestClientResponseException exception) {
+        try {
+            JsonNode response = exception.getResponseBodyAs(JsonNode.class);
+            if (response != null && response.path("detail").isTextual()) {
+                return response.path("detail").asText();
+            }
+        } catch (RestClientException ignored) {
+            // A hosting proxy can return plain text or HTML while the service wakes.
+        }
+        return exception.getStatusCode().value() == 503
+                ? "The capture service is starting up or busy. Try again shortly."
+                : "Unable to process this capture";
     }
 }

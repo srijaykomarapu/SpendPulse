@@ -1,5 +1,6 @@
 **
 !requirements.txt
+!requirements-base.txt
 !spendpulse_ml/
 !spendpulse_ml/**
 !models/

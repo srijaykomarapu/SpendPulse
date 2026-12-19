@@ -24,6 +24,7 @@ type Health = {
   versions: Version[]
   available: boolean
   detector: Detector | null
+  retrainingEnabled: boolean
 }
 type Retrain = {
   candidateVersion: number; previousMacroF1: number; macroF1: number; trainedCount: number; promoted: boolean
@@ -57,10 +58,10 @@ export function ModelHealth() {
   return <>
     <div className="page-heading">
       <div><span className="eyebrow">MODEL HEALTH</span><h1 className="page-title">Insights &amp; Model Health</h1>
-        <p className="muted">Track category corrections and validate how they affect your model.</p></div>
-      <button className="primary-button" onClick={retrain} disabled={busy || !health?.available || !health.correctionCount}>
+        <p className="muted">See the active categorizer and track category corrections.</p></div>
+      {health?.retrainingEnabled && <button className="primary-button" onClick={retrain} disabled={busy || !health.available || !health.correctionCount}>
         <RefreshCw size={17} /> {busy ? 'Validating…' : 'Retrain & Validate'}
-      </button>
+      </button>}
     </div>
     {status.status === 'loading' && <p role="status" className="panel section-panel">Loading model status…</p>}
     {status.status === 'error' && <p role="alert" className="panel section-panel form-error">{status.message}</p>}
@@ -71,13 +72,17 @@ export function ModelHealth() {
         <section className="panel metric"><h2>Your corrections</h2><p>{health.correctionCount}</p></section>
       </div>
       <section className="panel section-panel">
-        <h2 className="capture-title"><Activity size={18} /> Validation history</h2>
+        <h2 className="capture-title"><Activity size={18} /> {health.retrainingEnabled ? 'Validation history' : 'Baseline model'}</h2>
         <p className="small muted">
           {health.holdoutRows && `Fixed holdout: ${health.holdoutRows} transactions. `}
-          Merchant rules take effect immediately. Retraining promotes a candidate only if it improves macro-F1.
+          Merchant rules take effect immediately.{' '}
+          {health.retrainingEnabled
+            ? 'Retraining promotes a candidate only if it improves macro-F1.'
+            : 'This deployment uses the baseline model without personal retraining.'}
         </p>
         {!health.available && <p className="small form-error capture-tip">The category service is currently unavailable.</p>}
-        {health.correctionCount === 0 && <p className="small muted capture-tip">Correct a transaction category to enable retraining.</p>}
+        {health.retrainingEnabled && health.correctionCount === 0
+          && <p className="small muted capture-tip">Correct a transaction category to enable retraining.</p>}
         {health.versions.length > 1 && (
           <Suspense fallback={<p className="small muted capture-tip" role="status">Loading F1 chart…</p>}>
             <F1Chart versions={health.versions} />
@@ -108,7 +113,7 @@ export function ModelHealth() {
         </div>
       </section>
     )}
-    {health && !health.detector && (
+    {health?.retrainingEnabled && !health.detector && (
       <p className="panel section-panel small muted" role="status">Camera detector validation metrics are unavailable. The OCR review flow still works on full images.</p>
     )}
     {error && <p role="alert" className="panel section-panel form-error">{error}</p>}
