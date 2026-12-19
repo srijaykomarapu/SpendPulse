@@ -1,8 +1,27 @@
 # SpendPulse
 
-Adaptive personal finance with a camera bill detector. Users sign up, scan paper
-bills live or upload statements, review extracted transactions before saving,
-and see spending analytics, suspected subscriptions, and model health.
+**Turn receipts and bank statements into a clear picture of your spending.**
+
+SpendPulse is a personal finance web app that combines receipt scanning,
+statement imports, and interactive spending analytics. Review extracted
+transactions before saving them, see where your money goes, and teach the app
+how you prefer to categorize purchases.
+
+[Features](#features) · [Quick start](#quick-start) · [Deploy on Render](#push-to-github-and-deploy-on-render) · [Tests](#tests)
+
+## Features
+
+| Feature | What you can do |
+|---|---|
+| **Receipt scanning** | Use your camera or upload a receipt image or PDF. Review the extracted merchant, date, amount, and line items before saving. |
+| **Statement imports** | Map CSV columns, preview transactions, and import them with duplicate detection. The Smart Capture Inbox also accepts supported statement PDFs and UPI text. |
+| **Analysis Wing and Spend Wheel** | Explore a reporting month by category and merchant. Open **Wagon Wheel**, hover a segment to see its spend and share, or click to inspect the underlying bills and line items. |
+| **Spending insights** | See month-over-month changes, top merchants, and unusual payments based on your transaction history. |
+| **Subscriptions and refills** | Find likely recurring payments, upcoming charges, and price increases. |
+| **Category suggestions** | Correct a category to improve future suggestions for that merchant. Inspect model metrics and retraining results from the Insights page. |
+
+**Try it:** Add an expense or scan a sample receipt, review and save it, then
+open **Analysis Wing → Wagon Wheel** and select its category.
 
 ## Architecture
 
@@ -12,9 +31,9 @@ Browser (React + Vite + TypeScript + Tailwind + Recharts)
    |  JWT access token in memory, rotating refresh token in HttpOnly cookie
    v
 Spring Boot 3.3.4 / Java 21  ---- PostgreSQL 17
-   |  /api/capture/* proxy          users, transactions, receipt_uploads,
-   |  merchant rules + feedback     merchant_rules, feedback_logs,
-   |  model_versions, subscriptions model_versions, subscriptions
+   |  Internal HTTP                 users, transactions, receipt_uploads,
+   |                                merchant rules, feedback, model versions,
+   |                                subscriptions
    v
 FastAPI (Python)  ----  models/yolo_receipt.pt, models/category_baseline.joblib
    |  models/personal/<user>/...   (per-account category candidates)
@@ -23,82 +42,125 @@ FastAPI (Python)  ----  models/yolo_receipt.pt, models/category_baseline.joblib
    +-- Subscription periodicity detector
 ```
 
-Everything is scoped by `user_id` in SQL. Captured drafts stay in the browser
-until the user saves them; the database is the source of truth for rules,
-corrections, model versions, and detected plans.
+Transaction and analytics queries are scoped to the signed-in account. Capture
+requests go through Spring Boot to FastAPI for processing. Review drafts are
+kept in the browser until saved.
 
 ## Repository layout
 
 | Path | What it is |
 |---|---|
 | `backend/` | Spring Boot control plane: auth (BCrypt + JWT), transactions, CSV import, analytics, capture proxy, category learning, subscriptions |
-| `ml-service/` | FastAPI vision/OCR service, training scripts, datasets helpers, unit tests |
+| `ml-service/` | FastAPI vision/OCR service, training scripts, dataset helpers, unit tests |
 | `frontend/` | React SPA: auth, overview, camera scan, capture inbox, transactions, subscriptions, insights |
 | `docker-compose.yml` | PostgreSQL 17 only (the other services run on the host) |
+| `render.yaml` | Render Blueprint for the public web app and private ML service |
 
-## Prerequisites
+## Quick start
+
+Run the database first, then open separate terminals for the backend, ML
+service, and frontend. Start each command block from the repository root.
+
+**Prerequisites**
 
 - Java 21, Maven 3.9+, Node 22.12+, Python 3.11+
 - PostgreSQL 17 (or Docker for the database only)
 - Optional: CUDA GPU for faster YOLO/PaddleOCR inference; CPU works
 - Optional: Tesseract executable + English data for the OCR fallback
 
-## 1. Database
+### 1. Start PostgreSQL
 
-With Docker:
+Copy [`.env.example`](.env.example) to `.env` (`Copy-Item .env.example .env` in
+PowerShell or `cp .env.example .env` in Bash). Set `DATABASE_PASSWORD` in that
+file, then run:
 
 ```sh
-cp .env.example .env   # set a real DATABASE_PASSWORD
 docker compose up -d db
-docker compose ps      # wait until the healthcheck passes
+docker compose ps
 ```
 
-Without Docker, create a role/database yourself, e.g.:
+Wait until the database is healthy. If you already run PostgreSQL locally,
+skip Docker and create a database and its owner instead:
 
 ```sql
 CREATE USER spendpulse WITH PASSWORD 'change-me';
 CREATE DATABASE spendpulse OWNER spendpulse;
 ```
 
-The backend applies `backend/src/main/resources/schema.sql` on startup.
+The backend applies [`schema.sql`](backend/src/main/resources/schema.sql)
+on startup.
 
-**Neon (optional):** create a project at [console.neon.tech](https://console.neon.tech/),
-turn off connection pooling in the Connect dialog, and use its direct endpoint.
-Build `DATABASE_URL` as `jdbc:postgresql://<direct-host>/<database>?sslmode=require&channelBinding=require`.
-Put the role and password in `DATABASE_USER` and `DATABASE_PASSWORD` separately.
-If your ISP DNS refuses `*.aws.neon.tech` hosts, resolve the endpoint via a public
-resolver (`nslookup <host> 8.8.8.8`) and pin it for Java with
-`-Djdk.net.hosts.file=<hosts-file>` (one `IP hostname` line per host).
+### 2. Start Spring Boot
 
-## 2. Backend
+Use the same database password you configured in step 1. Docker Compose reads
+`.env` automatically; Spring Boot needs environment variables in its terminal.
 
-```sh
+**PowerShell**
+
+```powershell
 cd backend
-# DATABASE_PASSWORD and JWT_SECRET are required (see .env.example for how to
-# generate the secret). Export them in your shell; Maven does not load .env.
-# Use AUTH_SECURE_COOKIE=false for local HTTP. ML_SERVICE_URL defaults to http://127.0.0.1:8000.
+$env:DATABASE_PASSWORD = 'your-local-db-password'
+$env:JWT_SECRET = node -p "require('node:crypto').randomBytes(32).toString('base64')"
+$env:AUTH_SECURE_COOKIE = 'false'
 mvn spring-boot:run
-# or: mvn package && java -jar target/spendpulse-backend-0.1.0-SNAPSHOT.jar
 ```
 
-Runs on port **8080**.
+**Bash**
 
-## 3. ML service
+```bash
+cd backend
+export DATABASE_PASSWORD='your-local-db-password'
+export JWT_SECRET="$(node -p "require('node:crypto').randomBytes(32).toString('base64')")"
+export AUTH_SECURE_COOKIE=false
+mvn spring-boot:run
+```
+
+The API listens on `http://127.0.0.1:8080`. Set `DATABASE_URL` and
+`DATABASE_USER` if your database differs from `localhost:5432/spendpulse` and
+the `spendpulse` role. Use `AUTH_SECURE_COOKIE=false` only for local HTTP.
+
+### 3. Start FastAPI
 
 ```sh
 cd ml-service
 python -m venv .venv
-# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-python -m spendpulse_ml        # http://127.0.0.1:8000, try GET /health
 ```
 
-PaddleOCR downloads PP-OCRv6 models on first use. To force the fallback
-instead, set `OCR_ENGINE=tesseract` and `TESSERACT_CMD` to the executable.
+**PowerShell**
 
-### Datasets and training
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m spendpulse_ml
+```
 
-Full notes live in [ml-service/data/README.md](ml-service/data/README.md).
+**Bash**
+
+```bash
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m spendpulse_ml
+```
+
+Check [`http://127.0.0.1:8000/health`](http://127.0.0.1:8000/health) once the
+service is running. PaddleOCR downloads its PP-OCRv6 models on first
+use. To use Tesseract instead, install Tesseract with English language data,
+set `OCR_ENGINE=tesseract`, and set `TESSERACT_CMD` if it is not on your `PATH`.
+
+### 4. Start React
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [`http://localhost:5173`](http://localhost:5173) and create an account.
+Vite proxies `/api` to Spring Boot. Camera access requires HTTPS in production
+or `localhost`/`127.0.0.1` in development.
+
+## Datasets and training
+
+See [dataset preparation and training notes](ml-service/data/README.md).
+Run these commands from `ml-service/` after activating its Python environment:
 
 ```sh
 # YOLO receipt detector (Mendeley V3 / Kaggle Receipt_Dataset_yolo)
@@ -116,23 +178,12 @@ python train_baseline.py path/to/daily-transactions.zip
 python data/generate_subscriptions.py
 ```
 
-## 4. Frontend
-
-```sh
-cd frontend
-npm ci
-npm run dev        # http://localhost:5173 (proxies /api to 127.0.0.1:8080)
-```
-
-Camera capture needs a secure context: use `https://` in production, or
-`localhost`/`127.0.0.1` during development.
-
 ## Push to GitHub and deploy on Render
 
 ### 1. Push the project
 
-Create an empty GitHub repository (skip the generated README and `.gitignore`).
-From the SpendPulse project root:
+If you cloned SpendPulse, skip `git init` and use your existing Git remote.
+For a first push, create an empty GitHub repository and run from the project root:
 
 ```sh
 git init -b main
@@ -154,14 +205,21 @@ git push -u origin main
 
 ### 2. Deploy from the Blueprint
 
-1. In [Render](https://dashboard.render.com/), choose **New → Blueprint** and
-   connect the GitHub repository and `main` branch. Render reads `render.yaml`
-   from the repository root.
-2. When prompted, enter `DATABASE_URL`, `DATABASE_USER`, and
-   `DATABASE_PASSWORD` for your direct Neon connection (see the JDBC example
-   above). Use a dedicated production database or branch. The backend creates
-   its schema on startup. Render generates `JWT_SECRET`; leave
-   `AUTH_SECURE_COOKIE` enabled for HTTPS.
+1. In [Neon](https://console.neon.tech/), choose a dedicated production database
+   or branch. In the Connect dialog, turn off connection pooling and copy the
+   direct host, database name, role, and password.
+2. In [Render](https://dashboard.render.com/), choose **New → Blueprint** and
+   connect the GitHub repository and `main` branch. Render reads
+   [`render.yaml`](render.yaml) from the repository root. Enter:
+
+   | Environment variable | Value |
+   |---|---|
+   | `DATABASE_URL` | `jdbc:postgresql://<direct-host>/<database>?sslmode=require&channelBinding=require` |
+   | `DATABASE_USER` | Neon database role |
+   | `DATABASE_PASSWORD` | Password for that role |
+
+   Render generates `JWT_SECRET`. Leave `AUTH_SECURE_COOKIE` enabled for HTTPS.
+   Spring Boot creates its schema on startup.
 3. Review the paid compute and disk costs, then deploy the Blueprint. It starts
    `spendpulse-web` (Spring Boot serving both the frontend and `/api`) and
    `spendpulse-ml` (private FastAPI with a disk for personal models and OCR caches)
@@ -213,19 +271,23 @@ beats the active model’s macro-F1 on that same holdout.
 
 ## Tests
 
-```sh
-# Backend unit tests (deduplication hash, category signals)
-cd backend && mvn test
+Run each command from the indicated directory:
 
-# Opt-in PostgreSQL integration test (auth isolation / dedup / receipt FK):
-# apply schema.sql to a disposable database first, then
-SPENDPULSE_TEST_DB=true SPENDPULSE_TEST_DB_URL=jdbc:postgresql://localhost:5432/spendpulse_test \
-SPENDPULSE_TEST_DB_USER=spendpulse SPENDPULSE_TEST_DB_PASSWORD=... \
-mvn -Dtest=TransactionRepositoryIntegrationTest test
+| Directory | Command |
+|---|---|
+| `frontend/` | `npm run build` (TypeScript check and production build) |
+| `backend/` | `mvn verify` |
+| `ml-service/` | `python -m unittest discover -s tests -v` (use the ML virtual environment) |
 
-# Python unit tests (UPI parsing, crop/enhance pipeline, receipt parsing,
-# subscription periodicity: monthly hike, weekly refill, annual, expiry)
-cd ml-service && python -m unittest discover -s tests -v
+To run the opt-in PostgreSQL integration tests, apply `schema.sql` to a
+disposable database first, then set these variables and run
+`mvn -Dtest=TransactionRepositoryIntegrationTest test` from `backend/`:
+
+```dotenv
+SPENDPULSE_TEST_DB=true
+SPENDPULSE_TEST_DB_URL=jdbc:postgresql://localhost:5432/spendpulse_test
+SPENDPULSE_TEST_DB_USER=spendpulse
+SPENDPULSE_TEST_DB_PASSWORD=your-test-db-password
 ```
 
 ## Notes and limitations
@@ -239,5 +301,3 @@ cd ml-service && python -m unittest discover -s tests -v
   names; a payee rename starts a new series.
 - Personal category artifacts are written under `ml-service/models/personal/`
   (git-ignored). Set `CATEGORY_PERSONAL_DIR` to relocate them.
-#   S p e n d P u l s e  
- 
