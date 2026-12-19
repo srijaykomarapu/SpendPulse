@@ -3,8 +3,8 @@ services:
   - type: web
     name: spendpulse-web
     runtime: docker
-    region: singapore
-    plan: 1c-2g
+    region: ohio
+    plan: free
     healthCheckPath: /
     envVars:
       - key: DATABASE_URL
@@ -17,28 +17,7 @@ services:
         generateValue: true
       - key: AUTH_SECURE_COOKIE
         value: "true"
-      - key: ML_SERVICE_HOSTPORT
-        fromService:
-          name: spendpulse-ml
-          type: pserv
-          property: hostport
-
-  - type: pserv
-    name: spendpulse-ml
-    runtime: docker
-    rootDir: ml-service
-    region: singapore
-    plan: 2c-8g
-    envVars:
-      - key: PORT
-        value: "10000"
-      - key: CATEGORY_PERSONAL_DIR
-        value: /var/data/category-personal
-      - key: PADDLE_PDX_CACHE_HOME
-        value: /var/data/paddlex
-      - key: YOLO_CONFIG_DIR
-        value: /var/data/ultralytics
-    disk:
-      name: model-data
-      mountPath: /var/data
-      sizeGB: 5
+      - key: ML_SERVICE_URL
+        sync: false
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xmx300m -Xss512k"
