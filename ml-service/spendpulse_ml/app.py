@@ -13,10 +13,11 @@ from pydantic import BaseModel, Field
 from .contracts import BillScan, Box, Detection, ReviewDraft, StatementScan
 from .category_routes import model as category_model
 from .category_routes import router as category_router
-from .documents import open_pdf, render_page
+from .documents import open_pdf, render_page, text_layer
 from .line_items import extract_line_items
 from .ocr import OcrUnavailable, ReceiptOcr, rows_from_spans
 from .receipt import parse_bill
+from .receipt_scan import recognize_receipt
 from .settings import LITE_MODE
 from .statements import parse_statement
 from .subscriptions import DetectionRequest, Recurrence, detect
@@ -128,42 +129,57 @@ def scan_bill(file: Annotated[UploadFile, File()]) -> BillScan:
     warnings = []
     try:
         content = content_of(file, DOCUMENT_LIMIT)
-        if content.startswith(b"%PDF-"):
+        pdf = content.startswith(b"%PDF-")
+        pdf_rows = []
+        if pdf:
             with open_pdf(content) as document:
                 page = document[0]
                 try:
                     image = render_page(page)
+                    try:
+                        pdf_rows = rows_from_spans(text_layer(page))
+                    except ValueError:
+                        # A dense text layer can exceed the extraction limit;
+                        # the rendered page can still be read with OCR.
+                        pass
                 finally:
                     page.close()
                 if len(document) > 1:
-                    warnings.append("Scanned the first page. Use the Inbox for multi-page statements.")
+                    warnings.append("Used the first page as a single receipt. Additional pages were not imported.")
         else:
             image = decode_photo(content)
-        try:
-            box = locate_receipt(image)
-        except DetectorUnavailable:
-            box = None
-            warnings.append("The detector was unavailable. OCR used the full image.")
-        if detector is not None and not box and not warnings:
-            warnings.append("No receipt box was found. OCR used the full image.")
-        enhanced = enhance_receipt(image, box, rectify=not LITE_MODE)
-        items = []
-        normalized_merchant = None
-        try:
-            spans, engine = ocr.recognize(enhanced)
-            rows = rows_from_spans(spans)
-            draft, store = parse_bill(rows)
-            normalized_merchant = store.normalized_merchant if store else None
-            items = extract_line_items(rows)
-            categories = category_model.predict_items([item.item_name for item in items])
-            for item, category in zip(items, categories, strict=True):
-                item.category = category
-            if not spans:
-                warnings.append("No text was recognized. Fill in the review fields or try another photo.")
-        except OcrUnavailable as error:
-            engine = "Unavailable"
-            draft = ReviewDraft(direction="EXPENSE")
-            warnings.append(str(error) + " Fill in the review fields manually.")
+        box = None
+        if not pdf and detector is not None:
+            try:
+                box = locate_receipt(image)
+                if box is None:
+                    warnings.append("No receipt box was found. OCR used the full image.")
+            except DetectorUnavailable:
+                warnings.append("The detector was unavailable. OCR used the full image.")
+
+        rows, enhanced, engine = pdf_rows, image, "PDF text"
+        if not pdf_rows or parse_bill(pdf_rows)[0].amount.value is None:
+            enhanced = enhance_receipt(image, box, rectify=not LITE_MODE and not pdf)
+            try:
+                recognized, enhanced, ocr_engine, rotation = recognize_receipt(enhanced, ocr)
+                if recognized and (not pdf_rows or parse_bill(recognized)[0].amount.value is not None):
+                    rows, engine = recognized, ocr_engine
+                elif not pdf_rows:
+                    engine = ocr_engine
+                if rotation:
+                    warnings.append("Rotated the receipt automatically for reading.")
+            except OcrUnavailable as error:
+                if not pdf_rows:
+                    engine = "Unavailable"
+                warnings.append(str(error) + " Fill in the review fields manually.")
+        draft, store = parse_bill(rows)
+        if not rows and engine != "Unavailable":
+            warnings.append("No text was recognized. Fill in the review fields or try another photo.")
+        items = extract_line_items(rows)
+        categories = category_model.predict_items([item.item_name for item in items])
+        for item, category in zip(items, categories, strict=True):
+            item.category = category
+        normalized_merchant = store.normalized_merchant if store else None
         return BillScan(draft=draft, box=box, preview=preview_url(enhanced), engine=engine, warnings=warnings,
                         merchant=draft.merchant.value, normalized_merchant=normalized_merchant,
                         date=draft.date.value, amount=draft.amount.value, tax=draft.tax.value,

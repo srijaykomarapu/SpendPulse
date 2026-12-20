@@ -1,13 +1,14 @@
-import { Camera, ImagePlus, ScanLine, VideoOff } from 'lucide-react'
+import { Camera, ImagePlus, RotateCcw, RotateCw, ScanLine, VideoOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useSession } from '../auth/session'
 import { readJson, useResource } from '../data/api'
-import { framePhoto, previewFrame, useCamera, useDetectionGuide } from './camera'
+import { framePhoto, photoJpeg, useCamera, useDetectionGuide } from './camera'
 import { ReviewCard } from './ReviewCard'
 import { uploadOptions, type BillScan } from './types'
 
-const photoLimit = 8 * 1024 * 1024
+const receiptLimit = 8 * 1024 * 1024
+const isReceiptPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
 
 export function ScanPage() {
   const { apiFetch } = useSession()
@@ -16,6 +17,7 @@ export function ScanPage() {
   const liveDetection = capabilities.status === 'ready' && capabilities.data.liveDetection
   const [guideOn, setGuideOn] = useState(true)
   const [file, setFile] = useState<File | null>(null)
+  const [rotation, setRotation] = useState(0)
   const [original, setOriginal] = useState('')
   const [cropPreview, setCropPreview] = useState('')
   const [scan, setScan] = useState<BillScan | null>(null)
@@ -25,6 +27,7 @@ export function ScanPage() {
   const mounted = useRef(false)
   const analysis = useRef<AbortController | null>(null)
   const guide = useDetectionGuide(camera.video, liveDetection && guideOn && camera.ready && !working)
+  const pdf = file !== null && isReceiptPdf(file)
 
   useEffect(() => {
     mounted.current = true
@@ -35,14 +38,14 @@ export function ScanPage() {
   }, [])
 
   useEffect(() => {
-    if (!file) {
+    if (!file || pdf) {
       setOriginal('')
       return
     }
     const url = URL.createObjectURL(file)
     setOriginal(url)
     return () => URL.revokeObjectURL(url)
-  }, [file])
+  }, [file, pdf])
 
   function reset() {
     analysis.current?.abort()
@@ -52,12 +55,13 @@ export function ScanPage() {
     setScan(null)
     setCropPreview('')
     setFile(null)
+    setRotation(0)
     setWorking(false)
   }
 
-  async function readPhoto(photo: File) {
-    if (!photo.size || photo.size > photoLimit) {
-      setError('Choose a nonempty photo of at most 8 MB.')
+  async function readReceipt(receiptFile: File, quarterTurns = 0) {
+    if (!receiptFile.size || receiptFile.size > receiptLimit) {
+      setError('Choose a nonempty receipt photo or PDF of at most 8 MB.')
       setWorking(false)
       return
     }
@@ -66,11 +70,16 @@ export function ScanPage() {
     const controller = new AbortController()
     analysis.current = controller
     setWorking(true)
-    setFile(photo)
+    setFile(receiptFile)
+    setRotation(quarterTurns)
     try {
-      if (liveDetection) {
+      const upload = quarterTurns
+        ? await photoJpeg(receiptFile, 2400, 0.92, quarterTurns)
+        : receiptFile
+      if (controller.signal.aborted) return
+      if (liveDetection && !isReceiptPdf(receiptFile)) {
         try {
-          const thumbnail = await previewFrame(photo)
+          const thumbnail = await photoJpeg(upload, 640, 0.82)
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
           const result = await readJson<{ preview: string | null }>(await apiFetch(
             '/api/capture/detect-bill', uploadOptions(thumbnail, true, signal),
@@ -82,7 +91,7 @@ export function ScanPage() {
       }
       if (controller.signal.aborted) return
       const result = await readJson<BillScan>(await apiFetch('/api/capture/scan-bill',
-        uploadOptions(photo, undefined, controller.signal)))
+        uploadOptions(upload, undefined, controller.signal)))
       if (!controller.signal.aborted) setScan(result)
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not scan the receipt.')
@@ -97,7 +106,7 @@ export function ScanPage() {
     setWorking(true)
     try {
       const captured = await framePhoto(video, 2000, 0.92)
-      if (mounted.current) await readPhoto(new File([captured], 'Camera receipt.jpg', { type: 'image/jpeg' }))
+      if (mounted.current) await readReceipt(new File([captured], 'Camera receipt.jpg', { type: 'image/jpeg' }))
     } catch (failure) {
       if (mounted.current) {
         setError(failure instanceof Error ? failure.message : 'Could not capture a photo.')
@@ -112,9 +121,9 @@ export function ScanPage() {
   }
 
   const box = guide?.box
-  const receipt = file && /^(?:image\/jpeg|image\/png|image\/webp)$/.test(file.type) ? {
+  const receipt = file && (pdf || /^(?:image\/jpeg|image\/png|image\/webp)$/.test(file.type)) ? {
     filename: file.name.replace(/[/\\\u0000-\u001f]/g, '_').slice(0, 255),
-    mediaType: file.type,
+    mediaType: pdf ? 'application/pdf' : file.type,
   } : undefined
 
   return (
@@ -146,7 +155,7 @@ export function ScanPage() {
           <div className="camera-idle">
             <span className="metric-icon"><Camera size={20} /></span>
             <strong>Ready to scan a bill</strong>
-            <p className="small muted">Start your camera or upload a JPEG, PNG, or WebP photo.</p>
+            <p className="small muted">Start your camera or upload a JPEG, PNG, WebP, or PDF receipt.</p>
           </div>
         )}
         <div className="form-actions capture-actions">
@@ -159,16 +168,16 @@ export function ScanPage() {
               <Camera size={17} /> {camera.opening ? 'Opening camera…' : 'Start camera'}
             </button>}
           <label className={`secondary-button file-button ${working || !!scan ? 'disabled' : ''}`}>
-            <ImagePlus size={17} /> Upload Photo
-            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={working || !!scan}
-              onChange={(event) => { const chosen = event.target.files?.[0]; if (chosen) void readPhoto(chosen); event.target.value = '' }} />
+            <ImagePlus size={17} /> Upload Receipt
+            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" disabled={working || !!scan}
+              onChange={(event) => { const chosen = event.target.files?.[0]; if (chosen) void readReceipt(chosen); event.target.value = '' }} />
           </label>
         </div>
         <p className="small muted capture-tip" role="status">
           {liveDetection
             ? (guide ? `${guide.message}${box ? ` · ${Math.round(box.confidence * 100)}%` : ''}`
               : 'With the live guide on, periodic frames are sent to the receipt detector while the camera is running.')
-            : 'Center the entire receipt in the photo so OCR can read the full image.'}
+            : 'Center the entire receipt. SpendPulse checks photo orientation, and you can rotate and rescan if needed.'}
         </p>
         {!file && camera.error && <p className="form-error" role="alert">{camera.error}</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
@@ -177,19 +186,34 @@ export function ScanPage() {
         <section className="panel section-panel" aria-label="Receipt preview">
           <div className="section-heading"><h2>Receipt preview</h2>
             {working && <button className="secondary-button" onClick={reset}>Cancel analysis</button>}
-            {!working && !scan && <button className="secondary-button" onClick={() => readPhoto(file)}>Retry analysis</button>}
+            {!working && !scan && <button className="secondary-button" onClick={() => readReceipt(file, rotation)}>Retry analysis</button>}
           </div>
+          {!pdf && !working && (
+            <div className="form-actions capture-actions">
+              <button className="secondary-button" onClick={() => readReceipt(file, (rotation + 3) % 4)}>
+                <RotateCcw size={16} /> Rotate left &amp; rescan
+              </button>
+              <button className="secondary-button" onClick={() => readReceipt(file, (rotation + 1) % 4)}>
+                <RotateCw size={16} /> Rotate right &amp; rescan
+              </button>
+            </div>
+          )}
           <div className="receipt-previews">
-            <figure><figcaption>Original</figcaption>{original && <img src={original} alt="Original receipt" />}</figure>
-            <figure><figcaption>{liveDetection ? 'Auto-cropped / Enhanced' : 'Enhanced full image'}</figcaption>
+            <figure><figcaption>Original</figcaption>
+              {pdf ? <p className="small muted">{file.name}</p> : original && <img src={original} alt="Original receipt" />}
+            </figure>
+            <figure><figcaption>{pdf ? 'Scanned first page' : liveDetection ? 'Auto-cropped / Enhanced' : 'Enhanced full image'}</figcaption>
               {(scan?.preview || cropPreview) && <img src={scan?.preview || cropPreview} alt="Enhanced receipt" />}
               {working && <p className="small muted" role="status">
-                {liveDetection && !cropPreview ? 'Preparing receipt crop…' : 'Reading text…'}
+                {!pdf && liveDetection && !cropPreview ? 'Preparing receipt crop…' : 'Reading text…'}
               </p>}
               {!working && !scan && !cropPreview && <p className="small muted">Preview unavailable.</p>}
             </figure>
           </div>
-          {scan && <p className="small muted capture-tip">OCR: {scan.engine}{scan.box ? ` · YOLO detection ${Math.round(scan.box.confidence * 100)}%` : ''}</p>}
+          {scan && <p className="small muted capture-tip">
+            {scan.engine === 'PDF text' ? 'Read from PDF text' : `OCR: ${scan.engine}`}
+            {scan.box ? ` · YOLO detection ${Math.round(scan.box.confidence * 100)}%` : ''}
+          </p>}
           {scan?.warnings.map((warning) => <p className="small muted" key={warning}>{warning}</p>)}
         </section>
       )}

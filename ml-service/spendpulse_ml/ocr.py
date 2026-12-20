@@ -109,13 +109,34 @@ class ReceiptOcr:
         return spans
 
     @staticmethod
-    def _tesseract_spans(image: np.ndarray) -> list[TextSpan]:
+    def _tesseract():
         import pytesseract
 
         if command := os.getenv("TESSERACT_CMD"):
             pytesseract.pytesseract.tesseract_cmd = command
+        return pytesseract
+
+    def orientation(self, image: np.ndarray) -> int:
+        try:
+            tesseract = self._tesseract()
+            result = tesseract.image_to_osd(image, lang="osd", config="--dpi 150",
+                                            output_type=tesseract.Output.DICT, timeout=5)
+            if float(result["orientation_conf"]) >= 5:
+                return int(result["rotate"])
+        except (ImportError, OSError, RuntimeError, KeyError, ValueError):
+            pass  # Sparse receipts may not contain enough printed text for OSD.
+        return 0
+
+    def orientation_probe(self, image: np.ndarray) -> list[TextSpan]:
+        try:
+            return self._tesseract_spans(image, timeout=5)
+        except (ImportError, OSError, RuntimeError):
+            return []
+
+    def _tesseract_spans(self, image: np.ndarray, *, timeout: int = 15) -> list[TextSpan]:
+        pytesseract = self._tesseract()
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        words = pytesseract.image_to_data(rgb, lang="eng", config="--psm 6", timeout=15,
+        words = pytesseract.image_to_data(rgb, lang="eng", config="--psm 6", timeout=timeout,
                                          output_type=pytesseract.Output.DICT)
         spans = []
         for index, text in enumerate(words["text"]):

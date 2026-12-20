@@ -122,6 +122,46 @@ class StoreNormalizationTest(unittest.TestCase):
 
 
 class LineItemParsingTest(unittest.TestCase):
+    def test_product_only_receipt_does_not_guess_a_merchant(self):
+        rows = rows_from_spans(span_row("Bag of Cofee 145.00", 0) + span_row("Total 145.00", 30))
+        draft, _ = parse_bill(rows)
+        self.assertIsNone(draft.merchant.value)
+        self.assertEqual([item.item_name for item in extract_line_items(rows)], ["Bag of Cofee"])
+
+    def test_tax_invoice_distinguishes_seller_date_total_and_item_columns(self):
+        def invoice_row(top, *cells):
+            return [TextSpan(text, 0.99, left, top, left + len(text) * 5, top + 16) for left, text in cells]
+
+        rows = rows_from_spans(
+            invoice_row(20, (30, "Example Crop Services Limited"), (600, "Original For Recipient"))
+            + invoice_row(40, (30, "(Earlier known as Example Crop Services Pvt Ltd)"), (600, "Tax Invoice"))
+            + invoice_row(60, (600, "Invoice Date:20.11.2026"))
+            + invoice_row(80, (600, "Due Date : 10.03.2027"))
+            + invoice_row(120, (30, "Customer"), (400, "Consignee / Ship to Party"))
+            + invoice_row(200, (20, "Sr."), (45, "Description of Goods"), (280, "HSN"), (400, "Qty."),
+                          (460, "UOM"), (500, "Rate/"), (560, "SCD / TD"), (660, "Net Value"))
+            + invoice_row(230, (25, "1"), (50, "SAMPLE A 10 X 1 LTR"), (290, "12345678"), (410, "200.00"),
+                          (465, "L"), (510, "1,560.00"), (580, "0.00"), (670, "312,000.00"))
+            + invoice_row(250, (50, "Batch"), (140, "10.06.2026"))
+            + invoice_row(280, (25, "2"), (50, "SAMPLE B 20 X 500 ML"), (290, "12345678"), (410, "50.00"),
+                          (465, "L"), (510, "1,680.00"), (580, "0.00"), (670, "84,000.00"))
+            + invoice_row(340, (20, "TOTAL"), (670, "396,000.00"))
+            + invoice_row(370, (540, "CGST 9.00 %"), (670, "35,640.00"))
+            + invoice_row(390, (540, "SGST 9.00 %"), (670, "35,640.00"))
+            + invoice_row(440, (540, "Net Amount ₹"), (670, "467,280.00"))
+        )
+        draft, _ = parse_bill(rows)
+        self.assertEqual(draft.merchant.value, "Example Crop Services Limited")
+        self.assertEqual(draft.date.value, "2026-11-20")
+        self.assertEqual(draft.amount.value, "467280.00")
+        self.assertEqual(draft.tax.value, "71280.00")
+        items = extract_line_items(rows)
+        self.assertEqual([item.item_name for item in items], ["SAMPLE A 10 X 1 LTR", "SAMPLE B 20 X 500 ML"])
+        self.assertEqual([(item.quantity, item.unit_price, item.total_price) for item in items], [
+            (Decimal("200"), Decimal("1560"), Decimal("312000")),
+            (Decimal("50"), Decimal("1680"), Decimal("84000")),
+        ])
+
     def test_header_items_gst_and_total_layout(self):
         spans = []
         spans += span_row("AVENUE SUPERMARTS LTD", 0, 40)

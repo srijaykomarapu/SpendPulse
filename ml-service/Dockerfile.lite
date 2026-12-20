@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
     OPENBLAS_NUM_THREADS=1 \
     OPENCV_FOR_THREADS_NUM=1
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgomp1 tesseract-ocr tesseract-ocr-eng \
+    && apt-get install -y --no-install-recommends libgomp1 tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements-base.txt ./
 RUN pip install --no-cache-dir -r requirements-base.txt 'opencv-python-headless>=4.10,<5'

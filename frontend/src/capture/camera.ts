@@ -10,23 +10,28 @@ export async function framePhoto(video: HTMLVideoElement, maximum: number, quali
   return renderJpeg(video, video.videoWidth, video.videoHeight, maximum, quality)
 }
 
-export async function previewFrame(photo: File): Promise<Blob> {
+export async function photoJpeg(photo: Blob, maximum: number, quality: number, quarterTurns = 0): Promise<Blob> {
   const bitmap = await createImageBitmap(photo)
   try {
-    return await renderJpeg(bitmap, bitmap.width, bitmap.height, 640, 0.82)
+    return await renderJpeg(bitmap, bitmap.width, bitmap.height, maximum, quality, quarterTurns)
   } finally {
     bitmap.close()
   }
 }
 
-function renderJpeg(source: CanvasImageSource, width: number, height: number, maximum: number, quality: number) {
+function renderJpeg(source: CanvasImageSource, width: number, height: number, maximum: number, quality: number, quarterTurns = 0) {
   const scale = Math.min(1, maximum / Math.max(width, height))
+  const scaledWidth = Math.max(1, Math.round(width * scale))
+  const scaledHeight = Math.max(1, Math.round(height * scale))
+  const swapDimensions = quarterTurns % 2 === 1
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
+  canvas.width = swapDimensions ? scaledHeight : scaledWidth
+  canvas.height = swapDimensions ? scaledWidth : scaledHeight
   const context = canvas.getContext('2d')
   if (!context) throw new Error('The browser could not capture a frame.')
-  context.drawImage(source, 0, 0, canvas.width, canvas.height)
+  context.translate(canvas.width / 2, canvas.height / 2)
+  context.rotate(quarterTurns * Math.PI / 2)
+  context.drawImage(source, -scaledWidth / 2, -scaledHeight / 2, scaledWidth, scaledHeight)
   return new Promise<Blob>((resolve, reject) => canvas.toBlob(
     (blob) => blob ? resolve(blob) : reject(new Error('The camera frame could not be saved.')), 'image/jpeg', quality,
   ))

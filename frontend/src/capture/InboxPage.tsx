@@ -92,6 +92,7 @@ export function InboxPage() {
         <section className="panel section-panel">
           <h2 className="capture-title"><FileText size={19} /> PDF statement</h2>
           <p className="small muted">Up to 10 pages. Supports signed amounts, DR/CR, and separate debit and credit columns.</p>
+          <p className="small muted">For an individual bill or invoice PDF, use <Link className="text-link" to="/scan">Receipt capture</Link>.</p>
           <label className="drop-zone control-label csv-picker" onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => { event.preventDefault(); void readPdf(event.dataTransfer.files[0]) }}>
             <span className="capture-title"><Upload size={17} /> Drop a PDF here or choose a file</span>

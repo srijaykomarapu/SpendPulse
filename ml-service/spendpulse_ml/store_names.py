@@ -6,6 +6,7 @@ import re
 
 from .category_features import normalize_text
 from .ocr import TextRow
+from .receipt_layout import is_item_header, is_product_row
 
 # Normalized alias -> canonical display name. Per-user aliases learned from
 # corrections live in PostgreSQL merchant_rules and are applied by Spring
@@ -35,8 +36,10 @@ CONTAINS_RULES = (
 )
 EXCLUDE = re.compile(
     r"^\s*(?:thank you|welcome|tax invoice|invoice|receipt|payment|sale|cash bill|copy|bill no|"
-    r"date|time|tel|phone|gstin|gst no|www|https?|address)\b", re.I,
+    r"date|time|tel|phone|gstin|gst no|www|https?|address|earlier known as|"
+    r"original for|duplicate for|triplicate for|customer|consignee|ship to)\b", re.I,
 )
+INVOICE_HEADING = re.compile(r"\b(?:original for|duplicate for|triplicate for|tax invoice|invoice (?:no|date))\b", re.I)
 STORE_NUMBER = re.compile(r"(?:#\s*\d+|\b(?:store|branch|outlet)\s*(?:no\.?|number|#)?\s*\d+\b)", re.I)
 LEGAL_SUFFIX = re.compile(
     r"[\s,\-]*(?:pvt\.?|private)?\s*(?:ltd\.?|limited|llp|inc\.?|corp\.?|company|co\.?)\s*\.?\s*$", re.I)
@@ -88,11 +91,15 @@ def _match(key: str) -> tuple[str, float] | None:
     return None
 
 
-def extract_store_name(rows: list[TextRow]) -> StoreName | None:
+def extract_store_name(rows: list[TextRow], *, invoice: bool = False) -> StoreName | None:
     """Pick the strongest header row among the top five and normalize it."""
     candidates = []
     for index, row in enumerate(rows[:5]):
         text = row.text.strip(" |\t")
+        if invoice and (heading := INVOICE_HEADING.search(text)):
+            text = text[:heading.start()].strip()
+        if is_item_header(text) or is_product_row(text):
+            break
         if not text or len(text) > 80 or EXCLUDE.search(text):
             continue
         if sum(char.isalpha() for char in text) < 3:
@@ -103,7 +110,8 @@ def extract_store_name(rows: list[TextRow]) -> StoreName | None:
         candidates.append((height, -index, row, text))
     if not candidates:
         return None
-    _, _, row, text = max(candidates, key=lambda candidate: (candidate[0], candidate[1]))
+    # In invoices the issuer precedes the address and the customer block.
+    _, _, row, text = candidates[0] if invoice else max(candidates, key=lambda candidate: (candidate[0], candidate[1]))
 
     legal_clean = clean_candidate(text)
     matched = _match(normalize_key(legal_clean))
@@ -118,6 +126,6 @@ def extract_store_name(rows: list[TextRow]) -> StoreName | None:
         canonical, factor = matched
         return StoreName(canonical, normalize_key(canonical), row.confidence * factor * 0.95)
 
-    display = generic_clean or legal_clean
+    display = text if invoice else generic_clean or legal_clean
     factor = 0.75 if generic_clean != legal_clean else 0.62
     return StoreName(display, normalize_key(display), row.confidence * factor)

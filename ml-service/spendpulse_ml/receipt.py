@@ -4,6 +4,7 @@ import re
 
 from .contracts import FieldValue, ReviewDraft
 from .ocr import TextRow
+from .receipt_layout import is_item_header, is_product_row
 from .store_names import StoreName, extract_store_name
 
 DATE_RE = re.compile(
@@ -16,8 +17,11 @@ MONEY_RE = re.compile(
 )
 TOTAL_RE = re.compile(
     r"\b(grand total|amount payable|amount due|total due|net total|total amount|total payable|"
-    r"total paid|balance payable|amount paid|net pay|total)\b", re.IGNORECASE,
+    r"total paid|balance payable|amount paid|net amount|invoice total|net payable|net pay|total)\b", re.IGNORECASE,
 )
+FINAL_TOTALS = {"grand total", "net amount", "invoice total", "net payable", "amount payable"}
+INVOICE = re.compile(r"\b(?:tax invoice|invoice\s+(?:no|number|date))\b", re.I)
+INVOICE_DATE = re.compile(r"\b(?:tax\s+)?invoice\s+date\s*[:.]?\s*", re.I)
 TOTAL_EXCLUDE = re.compile(r"\b(sub\s*total|tax|cgst|sgst|gst|sst|vat|items|quantity|qty|saving|discount)\b", re.I)
 TAX_RE = re.compile(r"\b(total tax|tax amount|cgst|sgst|igst|gst|sst|vat|tax)\b", re.I)
 MERCHANT_EXCLUDE = re.compile(
@@ -75,7 +79,8 @@ def field(value: str, confidence: float) -> FieldValue:
 
 def _amount_after(rows: list[TextRow], position: int, end: int) -> tuple[Decimal, float] | None:
     row = rows[position]
-    amounts = money_matches(row.text[end:])
+    remaining = re.sub(r"[+-]?\d+(?:\.\d+)?\s*%", "", row.text[end:])
+    amounts = money_matches(remaining)
     if amounts:
         match = amounts[-1]
         return as_money(match["money"]), row.confidence
@@ -83,7 +88,7 @@ def _amount_after(rows: list[TextRow], position: int, end: int) -> tuple[Decimal
         next_row = rows[position + 1]
         candidate = next_row.text.strip()
         amounts = money_matches(candidate)
-        if len(amounts) == 1 and re.fullmatch(r"(?:[₹$]|INR|RM|RS\.?)?\s*[+-]?[\d,.]+", candidate, re.I):
+        if len(amounts) == 1 and re.fullmatch(r"(?:[₹$]|INR|RM|RS\.?)?\s*[+-]?[\d,.]+(?:\s*/\s*[-−])?", candidate, re.I):
             return as_money(amounts[0]["money"]), min(row.confidence, next_row.confidence) * 0.92
     return None
 
@@ -94,12 +99,15 @@ def parse_receipt(rows: list[TextRow]) -> ReviewDraft:
 
 def parse_bill(rows: list[TextRow]) -> tuple[ReviewDraft, StoreName | None]:
     draft = ReviewDraft(direction="EXPENSE")
-    store = extract_store_name(rows)
+    invoice = any(INVOICE.search(row.text) for row in rows[:25])
+    store = extract_store_name(rows, invoice=invoice)
     if store is not None:
         draft.merchant = field(store.merchant, store.confidence)
-    else:
+    elif not invoice:
         for row in rows[:12]:
             text = row.text.strip(" |\t")
+            if is_item_header(text) or is_product_row(text):
+                break
             if MERCHANT_EXCLUDE.search(text) or read_date(text) or len(text) > 125:
                 continue
             if sum(char.isalpha() for char in text) >= 3 and not (TOTAL_RE.search(text) or TAX_RE.search(text)):
@@ -111,14 +119,18 @@ def parse_bill(rows: list[TextRow]) -> tuple[ReviewDraft, StoreName | None]:
     taxes: dict[str, tuple[Decimal, float]] = {}
     for position, row in enumerate(rows):
         text = row.text
-        if not re.search(r"\b(expiry|expires|valid until)\b", text, re.I) and (parsed := read_date(text)):
+        invoice_date = INVOICE_DATE.search(text)
+        # An invoice can show future due dates, batches and purchase orders.
+        date_text = text[invoice_date.end():] if invoice_date else text
+        if (invoice_date or _eligible_date_row(text, invoice)) and (parsed := read_date(date_text)):
             value, certainty = parsed
             labeled = bool(re.search(r"\b(date|dated)\b", text, re.I))
             score = row.confidence * certainty * (0.99 if labeled else 0.91)
-            date_options.append((score, -position, value))
+            date_options.append((invoice_date is not None, score, -position, value))
         if (label := TOTAL_RE.search(text)) and not TOTAL_EXCLUDE.search(text):
             if (candidate := _amount_after(rows, position, label.end())) and candidate[0] > 0:
-                rank = 2 if label.group().lower() != "total" else 1
+                label_text = label.group().lower()
+                rank = 3 if label_text in FINAL_TOTALS else 2 if label_text != "total" else 1
                 totals.append((rank, candidate[1], position, candidate[0]))
         if (label := TAX_RE.search(text)) and not re.search(r"\b(?:gstin|reg(?:istration)?|tax id)\b", text, re.I):
             if (candidate := _amount_after(rows, position, label.end())) and candidate[0] >= 0:
@@ -126,7 +138,7 @@ def parse_bill(rows: list[TextRow]) -> tuple[ReviewDraft, StoreName | None]:
                 if key not in taxes or candidate[1] >= taxes[key][1]:
                     taxes[key] = candidate
     if date_options:
-        score, _, value = max(date_options)
+        _, score, _, value = max(date_options)
         draft.date = field(value, score)
     if totals:
         rank, score, _, amount = max(totals)
@@ -143,3 +155,9 @@ def parse_bill(rows: list[TextRow]) -> tuple[ReviewDraft, StoreName | None]:
             score = min(item[1] for item in components) * (0.94 if len(components) == 2 else 0.58)
             draft.tax = field(currency_text(amount), score)
     return draft, store
+
+
+def _eligible_date_row(text: str, invoice: bool) -> bool:
+    if re.search(r"\b(?:expiry|expires|valid until|due date|removal date)\b", text, re.I):
+        return False
+    return not invoice or bool(re.search(r"^\s*date\s*[:.]", text, re.I))
