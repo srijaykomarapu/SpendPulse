@@ -22,7 +22,7 @@ export function DashboardLayout() {
   const location = useLocation()
   const [dark, setDark] = useState(() => {
     const saved = localStorage.getItem('spendpulse-theme')
-    return saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+    return saved ? saved === 'dark' : true
   })
   const [signingOut, setSigningOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
@@ -99,6 +99,14 @@ export function DashboardLayout() {
           <Outlet />
         </main>
       </div>
+      <nav className="mobile-bottom-nav" aria-label="Quick navigation">
+        {navigation.filter((item) => ['/', '/scan', '/wheel', '/transactions'].includes(item.to)).map(({ to, label, icon: Icon }) => (
+          <NavLink end key={to} to={to} aria-label={label}>
+            <Icon size={20} aria-hidden="true" />
+            <span>{to === '/' ? 'Overview' : to === '/scan' ? 'Scan' : to === '/wheel' ? 'Wheel' : 'Activity'}</span>
+          </NavLink>
+        ))}
+      </nav>
     </div>
   )
 }
