@@ -15,7 +15,7 @@ from .category_routes import model as category_model
 from .category_routes import router as category_router
 from .documents import open_pdf, render_page, text_layer
 from .line_items import extract_line_items
-from .ocr import OcrUnavailable, ReceiptOcr, rows_from_spans
+from .ocr import OcrTimedOut, OcrUnavailable, ReceiptOcr, rows_from_spans
 from .receipt import parse_bill
 from .receipt_scan import recognize_receipt
 from .settings import LITE_MODE
@@ -168,12 +168,16 @@ def scan_bill(file: Annotated[UploadFile, File()]) -> BillScan:
                     engine = ocr_engine
                 if rotation:
                     warnings.append("Rotated the receipt automatically for reading.")
+            except OcrTimedOut as error:
+                if not pdf_rows:
+                    engine = "Timed out"
+                warnings.append(str(error) + " Try a closer, upright photo or fill in the review fields.")
             except OcrUnavailable as error:
                 if not pdf_rows:
                     engine = "Unavailable"
                 warnings.append(str(error) + " Fill in the review fields manually.")
         draft, store = parse_bill(rows)
-        if not rows and engine != "Unavailable":
+        if not rows and engine not in {"Unavailable", "Timed out"}:
             warnings.append("No text was recognized. Fill in the review fields or try another photo.")
         items = extract_line_items(rows)
         categories = category_model.predict_items([item.item_name for item in items])

@@ -3,15 +3,17 @@
 import unittest
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import Mock
 
 import numpy as np
 import cv2
 
 from spendpulse_ml.category_features import transaction_text
 from spendpulse_ml.contracts import Box
-from spendpulse_ml.ocr import TextSpan, rows_from_spans
+from spendpulse_ml.ocr import OcrTimedOut, ReceiptOcr, TextSpan, rows_from_spans
 from spendpulse_ml.line_items import extract_line_items
 from spendpulse_ml.receipt import parse_bill, parse_receipt
+from spendpulse_ml.receipt_scan import recognize_receipt
 from spendpulse_ml.store_names import extract_store_name
 from spendpulse_ml.subscriptions import DetectionRequest, Payment, detect
 from spendpulse_ml.upi import parse_upi
@@ -61,6 +63,21 @@ class CategoryFeaturesTest(unittest.TestCase):
 
 
 class ReceiptPipelineTest(unittest.TestCase):
+    def test_timed_out_receipt_recovers_partial_text_at_lower_resolution(self):
+        image = np.zeros((1700, 1200, 3), dtype=np.uint8)
+        ocr = Mock(spec=ReceiptOcr)
+        ocr.orientation.return_value = 0
+        ocr.recognize.side_effect = OcrTimedOut("Text recognition timed out.")
+        ocr.orientation_probe.side_effect = [span_row("Example Studio", 10), [], [], []]
+
+        rows, preview, engine, rotation = recognize_receipt(image, ocr)
+
+        self.assertIs(preview, image)
+        self.assertEqual(engine, "Tesseract")
+        self.assertEqual(rotation, 0)
+        self.assertEqual(parse_receipt(rows).merchant.value, "Example Studio")
+        self.assertLess(max(ocr.orientation_probe.call_args_list[0].args[0].shape), max(image.shape))
+
     def test_enhance_crops_and_returns_a_preview(self):
         image = np.full((500, 700, 3), 40, dtype=np.uint8)
         cv2.rectangle(image, (90, 60), (610, 440), (245, 245, 240), -1)

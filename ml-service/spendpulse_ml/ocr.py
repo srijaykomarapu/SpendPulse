@@ -56,6 +56,10 @@ class OcrUnavailable(RuntimeError):
     pass
 
 
+class OcrTimedOut(OcrUnavailable):
+    pass
+
+
 class ReceiptOcr:
     def __init__(self) -> None:
         self._paddle = None
@@ -63,7 +67,7 @@ class ReceiptOcr:
         self._paddle_retry_at = 0.0
         self._use_paddle = not LITE_MODE and os.getenv("OCR_ENGINE", "paddle").lower() != "tesseract"
 
-    def recognize(self, image: np.ndarray) -> tuple[list[TextSpan], str]:
+    def recognize(self, image: np.ndarray, *, tesseract_timeout: int = 15) -> tuple[list[TextSpan], str]:
         with self._lock:
             paddle_ran = False
             if self._use_paddle and monotonic() >= self._paddle_retry_at:
@@ -78,12 +82,15 @@ class ReceiptOcr:
                     self._paddle = None
                     self._paddle_retry_at = monotonic() + 60
             try:
-                spans = self._tesseract_spans(image)
+                spans = self._tesseract_spans(image, timeout=tesseract_timeout)
                 return spans, "Tesseract"
             except (ImportError, OSError, RuntimeError) as error:
                 if paddle_ran:
                     return [], "PP-OCRv6"
-                raise OcrUnavailable("OCR engines are unavailable; check PaddleOCR or Tesseract setup.") from error
+                if str(error) == "Tesseract process timeout":
+                    raise OcrTimedOut("Text recognition timed out on this image.") from error
+                logger.warning("Tesseract could not run (%s).", type(error).__name__)
+                raise OcrUnavailable("The text recognition service could not run.") from error
 
     def _paddle_spans(self, image: np.ndarray) -> list[TextSpan]:
         if self._paddle is None:
@@ -127,16 +134,16 @@ class ReceiptOcr:
             pass  # Sparse receipts may not contain enough printed text for OSD.
         return 0
 
-    def orientation_probe(self, image: np.ndarray) -> list[TextSpan]:
+    def orientation_probe(self, image: np.ndarray, *, timeout: int = 5) -> list[TextSpan]:
         try:
-            return self._tesseract_spans(image, timeout=5)
+            return self._tesseract_spans(image, timeout=timeout, page_segmentation=11)
         except (ImportError, OSError, RuntimeError):
             return []
 
-    def _tesseract_spans(self, image: np.ndarray, *, timeout: int = 15) -> list[TextSpan]:
+    def _tesseract_spans(self, image: np.ndarray, *, timeout: int, page_segmentation: int = 6) -> list[TextSpan]:
         pytesseract = self._tesseract()
-        rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        words = pytesseract.image_to_data(rgb, lang="eng", config="--psm 6", timeout=timeout,
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        words = pytesseract.image_to_data(gray, lang="eng", config=f"--psm {page_segmentation}", timeout=timeout,
                                          output_type=pytesseract.Output.DICT)
         spans = []
         for index, text in enumerate(words["text"]):

@@ -3,6 +3,7 @@ import numpy as np
 
 from .ocr import OcrUnavailable, ReceiptOcr, TextRow, rows_from_spans
 from .receipt import parse_bill
+from .settings import LITE_MODE
 from .vision import resize_long_side
 
 
@@ -28,9 +29,13 @@ def recognize_receipt(image: np.ndarray, ocr: ReceiptOcr) -> tuple[list[TextRow]
     detected = ocr.orientation(small)
     rotation = detected if detected in ROTATIONS else 0
     oriented = _rotate(image, rotation)
+    # Retain the full preview, but limit pixels sent to Tesseract on the
+    # 0.1-CPU instance. Clockwise probes can share the same reduced image.
+    recognition_image = resize_long_side(oriented, 1500) if LITE_MODE else oriented
+    timeout = 24 if LITE_MODE else 15
     failure = None
     try:
-        spans, engine = ocr.recognize(oriented)
+        spans, engine = ocr.recognize(recognition_image, tesseract_timeout=timeout)
     except OcrUnavailable as error:
         spans, engine, failure = [], "Tesseract", error
     rows = rows_from_spans(spans)
@@ -41,19 +46,20 @@ def recognize_receipt(image: np.ndarray, ocr: ReceiptOcr) -> tuple[list[TextRow]
     # OSD can be inconclusive on short or handwritten receipts. Probe smaller
     # images and only switch when a candidate recovers fields or more text.
     best_rotation = rotation
-    for degrees in (0, *ROTATIONS):
-        if degrees == rotation:
-            continue
-        probe = rows_from_spans(ocr.orientation_probe(_rotate(small, degrees)))
+    other_rotations = tuple(degrees for degrees in (0, *ROTATIONS) if degrees != rotation)
+    probe_rotations = other_rotations if failure is None else (rotation, *other_rotations)
+    for degrees in probe_rotations:
+        probe = rows_from_spans(ocr.orientation_probe(_rotate(small, degrees), timeout=10 if LITE_MODE else 5))
         score = _reading_score(probe)
-        if score > best_score and (score[0] or score[1] or score[2] >= best_score[2] + 3):
+        if score > best_score and (score[0] or score[1] or score[2] >= best_score[2] + 2):
             rows, best_score, best_rotation, engine = probe, score, degrees, "Tesseract"
             if score[0] and score[1]:
                 break
     if best_rotation != rotation:
         oriented = _rotate(image, best_rotation)
+        retry_image = resize_long_side(oriented, 1500) if LITE_MODE else oriented
         try:
-            full, full_engine = ocr.recognize(oriented)
+            full, full_engine = ocr.recognize(retry_image, tesseract_timeout=timeout)
             full_rows = rows_from_spans(full)
             if _reading_score(full_rows) >= best_score:
                 rows, engine = full_rows, full_engine
